@@ -3,15 +3,15 @@
 // ⚠ index.html을 고치면 CACHE 버전을 올린다. 고친 뒤 첫 실행은 옛 화면, 두 번째 실행부터 새 화면이다.
 // ⚠ index.html이 부르는 파일을 바꾸면 OWN·CDN 목록도 같이 고친다 (한 글자라도 다르면 미리 받아 둔 의미가 없다).
 // v12 (2026-10-13): 동기화 방식 변경(책 단위 transaction)·CSV·월별 통계·XSS 수정 반영
-const CACHE = 'book-tracker-v13';
+const CACHE = 'book-tracker-v14';
 
 // 이 앱의 파일
 const OWN = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./icon.svg",
-  "./icon-maskable.svg"
+  "./icons/app-any-192.png",
+  "./icons/app-maskable-512.png"
 ];
 
 // 외부 라이브러리 (버전이 주소에 박혀 있어 내용이 안 바뀐다)
