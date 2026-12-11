@@ -121,7 +121,8 @@ async function newDevice(env, opts = {}) {
     authDelay: opts.authDelay, loginError: opts.loginError,
   });
   await context.exposeBinding('__srv', (source, msg) => env.server.handle(device, msg));
-  await context.route('https://www.gstatic.com/firebasejs/**', route => {
+  // 2026-12-11: Firebase 라이브러리를 앱과 같이 배포(vendor/)하게 되어, 바꿔치기할 주소도 그쪽이다
+  await context.route('**/vendor/firebase-*-compat.js', route => {
     if (opts.sdk === 'none') return route.abort('failed');   // SDK 를 못 불러오는 상황(오프라인 첫 실행 등)
     const isApp = route.request().url().includes('firebase-app-compat');
     return route.fulfill({ status: 200, contentType: 'application/javascript', body: isApp ? FAKE_SDK : '/* fake: auth/database 는 app 스크립트에 함께 들어 있다 */' });
@@ -198,7 +199,8 @@ async function deleteBook(page, id) {
   await page.waitForSelector('#deleteModal', { state: 'hidden' });
 }
 async function goTab(page, tab) { await page.click(`#nav-${tab}`); await page.waitForSelector(`#tab-${tab}.active`); }
-async function clearAll(page) { await goTab(page, 'settings'); await page.click('#btnClearData'); }   // confirm 은 자동 승인
+// 2026-12-11: 브라우저 confirm 대신 앱의 확인 창 — 「백업하고 모두 삭제」를 누른다 (백업 파일 내려받기는 시험에선 그냥 버려진다)
+async function clearAll(page) { await goTab(page, 'settings'); await page.click('#btnClearData'); await page.waitForSelector('#confirmModal:not(.hidden)'); await page.click('#confirmOk'); await page.waitForSelector('#confirmModal', { state: 'hidden' }); }
 async function importJSON(page, data) {
   await goTab(page, 'settings');
   await page.setInputFiles('#importFile', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });

@@ -8,19 +8,22 @@ const H = require('./helpers.js');
 
 const read = f => fs.readFileSync(path.join(H.APP_DIR, f), 'utf8');
 
-test('sw.js: 캐시 버전은 book-tracker-v13 이고 이 앱 접두사만 지운다', () => {
+test('sw.js: 캐시 이름은 book-tracker-vN 이고 이 앱 접두사만 지운다 · 바깥 주소는 다루지 않는다', () => {
   const sw = read('sw.js');
-  assert.equal(/const CACHE = '([^']+)'/.exec(sw)[1], 'book-tracker-v13');
+  const m = /const CACHE = 'book-tracker-v(\d+)'/.exec(sw);
+  assert.ok(m && +m[1] >= 18, '캐시 이름 book-tracker-vN (18 이상)');
   assert.ok(sw.includes("k.startsWith('book-tracker-') && k !== CACHE"), '다른 앱의 캐시를 지우지 않아야 한다');
-  assert.ok(sw.includes('const CDN_HOSTS = ["www.gstatic.com"]'), '캐시 허용 호스트는 gstatic 만');
+  assert.ok(!/gstatic|CDN_HOSTS|no-cors/.test(sw.replace(/^\s*\/\/.*$/gm, '')), '바깥 주소·내용을 볼 수 없는 응답은 다루지 않는다');
+  assert.ok(!/res\.type === 'opaque'/.test(sw), 'opaque 응답을 저장하지 않는다');
 });
 
-test('sw.js 의 CDN 목록 = index.html 이 부르는 외부 스크립트', () => {
+test('index.html 은 바깥 스크립트를 부르지 않고, 부르는 스크립트는 전부 sw.js OWN 에 있다', () => {
   const sw = read('sw.js'); const html = read('index.html');
-  const CDN = JSON.parse(/const CDN = (\[[\s\S]*?\]);/.exec(sw)[1]);
-  const scripts = [...html.matchAll(/<script src="(https:[^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual([...CDN].sort(), [...scripts].sort());
-  for (const u of CDN) assert.ok(u.startsWith('https://www.gstatic.com/'), u + ' 은 CDN_HOSTS 밖이다');
+  const OWN = JSON.parse(/const OWN = (\[[\s\S]*?\]);/.exec(sw)[1]);
+  assert.deepEqual([...html.matchAll(/<script src="(https?:[^"]+)"/g)].map(x => x[1]), [], '바깥 스크립트 없음');
+  const local = [...html.matchAll(/<script src="(\.\/[^"]+)"/g)].map(x => x[1]);
+  assert.equal(local.length, 3, 'Firebase 세 파일');
+  for (const u of local) { assert.ok(OWN.includes(u), u + ' 가 OWN 에 없다'); assert.ok(fs.existsSync(path.join(H.APP_DIR, u)), u + ' 파일이 없다'); }
 });
 
 test('sw.js 의 OWN 목록 = 이 앱의 파일 (index.html·manifest 가 가리키는 것 모두, 실제로 있는 것만)', () => {

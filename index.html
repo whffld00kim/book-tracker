@@ -8,6 +8,32 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Book Tracker">
+  <script>
+    // 옛 주소(github.io) → 전용 주소 minsung-books.web.app (2026-10-15 이전).
+    // 2026-12-11: 안내 띠만 띄우던 것을 바로 넘기도록 바꿨다 — 옛 주소는 다른 페이지들과 저장소를 나눠 쓰고, 옛 판이 계속 돌면 새 판과 어긋난다.
+    // 이 주소에 남은 책 목록 사본·서비스워커·캐시도 지운다(로그인 저장소는 건드리지 않는다). 책은 계정에 있어 옮길 것이 없다.
+    // 다만 아직 못 올린 편집이나 저장 안 한 글(초안)이 있으면 넘기지 않는다 — 여기서 올린 뒤 아래 띠의 단추로 옮긴다.
+    (function () {
+      if (!/(^|\.)github\.io$/.test(location.hostname)) return;
+      var waiting = 0;
+      try { var all = JSON.parse(localStorage.getItem('booktracker_v1_pending') || '{}'); for (var k in all) if (Array.isArray(all[k])) waiting += all[k].length; } catch (e) {}
+      try { waiting += Object.keys(JSON.parse(localStorage.getItem('booktracker_v1_draft') || '{}') || {}).length; } catch (e) {}
+      if (waiting) return;
+      window.__booksMoved = true;   // 아래 앱 코드·서비스워커 등록이 이 표시를 보고 아무것도 하지 않는다
+      try { ['booktracker_v1', 'booktracker_v1_uid', 'booktracker_v1_pending', 'booktracker_v1_draft'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+      var done = false, go = function () { if (done) return; done = true; location.replace('https://minsung-books.web.app/'); };
+      try {
+        var jobs = [];
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+          return Promise.all(rs.filter(function (r) { return /\/book-tracker\//.test(r.scope); }).map(function (r) { return r.unregister(); }));
+        }));
+        if (window.caches && caches.keys) jobs.push(caches.keys().then(function (ks) {
+          return Promise.all(ks.filter(function (k) { return k.indexOf('book-tracker-') === 0; }).map(function (k) { return caches.delete(k); }));
+        }));
+        Promise.all(jobs).then(go, go); setTimeout(go, 1500);
+      } catch (e) { go(); }
+    })();
+  </script>
   <link rel="apple-touch-icon" href="./icons/app-any-192.png">
   <link rel="manifest" href="./manifest.json">
   <script>
@@ -25,16 +51,17 @@
     })();
   </script>
   <title>Book Tracker</title>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+  <!-- Firebase 10.7.1 — 2026-12-11 부터 앱과 같이 배포한다(vendor/). 그전엔 gstatic 에서 확인값 없이 받았다. 판을 올리면 sw.js OWN 과 README 의 확인값도 같이 -->
+  <script src="./vendor/firebase-app-compat.js"></script>
+  <script src="./vendor/firebase-auth-compat.js"></script>
+  <script src="./vendor/firebase-database-compat.js"></script>
   <style>
 /* 맨 위에서 아래로 당기면 크롬이 페이지를 새로고침하던 것을 막는다 (2026-09-28 사용자 요청 — 새로고침되며 로그인 화면이 다시 떴다) */
 html, body { overscroll-behavior-y: none; }
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
     :root {
-      --pr: #6366f1;
+      --pr: #5d60ef;
       --pr-hov: #4f46e5;
       --pr-lt: #eef2ff;
       --dan: #ef4444;
@@ -45,8 +72,8 @@ html, body { overscroll-behavior-y: none; }
       --surf2: #f8fafc;
       --bdr: #e2e8f0;
       --txt: #1e293b;
-      --txt2: #64748b;
-      --txt3: #94a3b8;
+      --txt2: #475569;
+      --txt3: #5e6c82;   /* 2026-12-11: #94a3b8 은 흰 바탕에서 대비 2.6 이었다 */
       --sh: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05);
       --sh-md: 0 4px 6px -1px rgba(0,0,0,.07), 0 2px 4px -2px rgba(0,0,0,.05);
       --sh-lg: 0 10px 25px -5px rgba(0,0,0,.1), 0 8px 10px -6px rgba(0,0,0,.05);
@@ -64,8 +91,8 @@ html, body { overscroll-behavior-y: none; }
       --surf2: #263348;
       --bdr: #334155;
       --txt: #f1f5f9;
-      --txt2: #94a3b8;
-      --txt3: #64748b;
+      --txt2: #a8b5c8;
+      --txt3: #8a99ae;
       --sh: 0 1px 3px rgba(0,0,0,.3);
       --sh-md: 0 4px 6px -1px rgba(0,0,0,.3);
       --sh-lg: 0 10px 25px -5px rgba(0,0,0,.45);
@@ -161,13 +188,15 @@ html, body { overscroll-behavior-y: none; }
     }
     .flt {
       flex: 1; min-width: 90px;
-      padding: 8px 8px;
+      padding: 10px 8px;
       background: var(--surf); border: 1.5px solid var(--bdr);
       border-radius: var(--rad-s); color: var(--txt); font-size: 12px;
       cursor: pointer; outline: none;
       transition: border-color var(--tr);
     }
     .flt:focus { border-color: var(--pr); }
+    /* 폰: 네 칸을 한 줄에 두면 「전체 카테…」로 잘린다 → 두 줄 (2026-12-11) */
+    @media (max-width: 520px) { .flt { flex: 1 1 calc(50% - 3px); min-width: 0; font-size: 13px; } }
     .list-meta {
       font-size: 12px; color: var(--txt3); margin-bottom: 10px;
       font-weight: 500;
@@ -202,35 +231,40 @@ html, body { overscroll-behavior-y: none; }
       font-size: 10px; padding: 2px 7px; border-radius: 20px;
       font-weight: 600; white-space: nowrap;
     }
-    .badge-cat { background: var(--pr-lt); color: var(--pr); }
-    .badge-reading { background: #dbeafe; color: #2563eb; }
-    .badge-done { background: #dcfce7; color: #16a34a; }
-    .badge-stopped { background: #f1f5f9; color: #64748b; }
+    .badge-cat { background: var(--pr-lt); color: #4338ca; }
+    .badge-reading { background: #dbeafe; color: #1d4ed8; }
+    .badge-done { background: #dcfce7; color: #166534; }
+    .badge-stopped { background: #f1f5f9; color: #475569; }
+    .badge-draft { background: #fef3c7; color: #92400e; }
+    [data-theme="dark"] .badge-cat { color: #a5b4fc; }
+    [data-theme="dark"] .badge-draft { background: #422006; color: #fbbf24; }
     [data-theme="dark"] .badge-reading { background: #1e3a5f; color: #60a5fa; }
     [data-theme="dark"] .badge-done { background: #14532d; color: #4ade80; }
     [data-theme="dark"] .badge-stopped { background: #273449; color: #94a3b8; }
     .card-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .buy-badge {
       font-size: 10px; font-weight: 700;
-      padding: 3px 8px; border-radius: 20px;
+      padding: 6px 10px; border-radius: 20px;
       border: none; cursor: pointer; white-space: nowrap;
       display: inline-flex; align-items: center; gap: 2px;
       transition: filter var(--tr), transform var(--tr);
     }
     .buy-badge:hover { filter: brightness(.94); }
     .buy-badge:active { transform: scale(.93); }
-    .buy-badge.want { background: #fef3c7; color: #d97706; }
-    .buy-badge.bought { background: #dcfce7; color: #16a34a; }
+    .buy-badge.want { background: #fef3c7; color: #92400e; }
+    .buy-badge.bought { background: #dcfce7; color: #166534; }
     [data-theme="dark"] .buy-badge.want { background: #422006; color: #fbbf24; }
     [data-theme="dark"] .buy-badge.bought { background: #14532d; color: #4ade80; }
     .del-btn {
       background: none; border: none;
-      color: var(--txt3); font-size: 12px; cursor: pointer;
-      padding: 2px 4px; border-radius: 4px;
-      opacity: .5; transition: opacity var(--tr), color var(--tr);
+      color: var(--txt3); font-size: 14px; cursor: pointer;
+      /* 누르는 자리 36×36 (2026-12-11 — 18×16 이라 폰에서 누르기 어려웠다). 바깥 여백을 그만큼 빼 카드 높이는 그대로 */
+      min-width: 36px; min-height: 36px; margin: -9px -10px -9px 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 8px; transition: color var(--tr), background var(--tr);
       line-height: 1;
     }
-    .del-btn:hover { opacity: 1; color: var(--dan); }
+    .del-btn:hover { color: var(--dan); background: var(--surf2); }
     .card-title {
       font-size: 14px; font-weight: 650; color: var(--txt);
       line-height: 1.4; word-break: break-word;
@@ -318,6 +352,12 @@ html, body { overscroll-behavior-y: none; }
     .fr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 360px) { .fr { grid-template-columns: 1fr; } }
     .flbl { font-size: 12px; font-weight: 600; color: var(--txt2); }
+    .flbl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tpl-btn {
+      background: var(--surf2); border: 1px solid var(--bdr); border-radius: 999px;
+      color: var(--txt2); font-size: 12px; font-weight: 600; padding: 7px 12px; cursor: pointer;
+    }
+    .tpl-btn:hover { background: var(--bdr); }
     .req { color: var(--dan); }
     .finput {
       width: 100%; padding: 10px 12px;
@@ -408,7 +448,8 @@ html, body { overscroll-behavior-y: none; }
       padding: 2px 8px; border-radius: 999px; background: var(--surf2);
       white-space: nowrap;
     }
-    .sync-badge.off { color: var(--dan); }
+    .sync-badge.off { color: #b91c1c; }
+    [data-theme="dark"] .sync-badge.off { color: #f87171; }
 
     /* ── DELETE MODAL ── */
     .del-msg {
@@ -458,6 +499,10 @@ html, body { overscroll-behavior-y: none; }
     .buy-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
     .buy-row .lbl { color: var(--txt2); display: flex; align-items: center; gap: 6px; }
     .buy-row .val { font-weight: 700; }
+    .buy-row .val.ok { color: #15803d; }
+    .buy-row .val.warn { color: #b45309; }
+    [data-theme="dark"] .buy-row .val.ok { color: #4ade80; }
+    [data-theme="dark"] .buy-row .val.warn { color: #fbbf24; }
     .buy-prog-track { height: 10px; background: var(--surf2); border: 1px solid var(--bdr); border-radius: 6px; overflow: hidden; margin: 2px 0; }
     .buy-prog-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); border-radius: 6px; min-width: 0; transition: width .6s cubic-bezier(.4,0,.2,1); }
 
@@ -487,7 +532,9 @@ html, body { overscroll-behavior-y: none; }
     .sett-name { font-size: 14px; font-weight: 500; }
     .sett-desc { font-size: 12px; color: var(--txt2); }
     .sett-chev { font-size: 20px; color: var(--txt3); font-weight: 300; }
-    .sett-item.danger .sett-name { color: var(--dan); }
+    .sett-item.danger .sett-name { color: var(--dan-hov); }
+    [data-theme="dark"] .sett-item.danger .sett-name { color: #f87171; }
+    [data-theme="dark"] .app-logo, [data-theme="dark"] .nav-btn.active { color: #a5b4fc; }
 
     /* ── TOAST ── */
     .toast {
@@ -740,6 +787,7 @@ html, body { overscroll-behavior-y: none; }
           <option value="자기계발">자기계발</option>
           <option value="기술IT">기술 IT</option>
           <option value="역사철학">역사/철학</option>
+          <option value="인문학">인문학</option>
           <option value="과학">과학</option>
           <option value="에세이">에세이</option>
           <option value="기타">기타</option>
@@ -873,7 +921,7 @@ html, body { overscroll-behavior-y: none; }
             <span class="sett-icon">📱</span>
             <div class="sett-info">
               <span class="sett-name">Book Tracker</span>
-              <span class="sett-desc">v1.0.0 · PWA</span>
+              <span class="sett-desc" id="appVer">PWA</span>
             </div>
           </div>
           <div class="sett-item no-hover">
@@ -891,7 +939,7 @@ html, body { overscroll-behavior-y: none; }
             <span class="sett-icon">🗑️</span>
             <div class="sett-info">
               <span class="sett-name">전체 데이터 삭제</span>
-              <span class="sett-desc">되돌릴 수 없습니다</span>
+              <span class="sett-desc">지우기 전에 백업 파일(JSON)을 저장합니다</span>
             </div>
             <span class="sett-chev">›</span>
           </button>
@@ -963,6 +1011,7 @@ html, body { overscroll-behavior-y: none; }
               <option value="자기계발">자기계발</option>
               <option value="기술IT">기술 IT</option>
               <option value="역사철학">역사/철학</option>
+              <option value="인문학">인문학</option>
               <option value="과학">과학</option>
               <option value="에세이">에세이</option>
               <option value="기타">기타</option>
@@ -1011,7 +1060,10 @@ html, body { overscroll-behavior-y: none; }
           </label>
         </div>
         <div class="fg fg-review">
-          <label class="flbl" for="fReview">감상평</label>
+          <div class="flbl-row">
+            <label class="flbl" for="fReview">감상평</label>
+            <button type="button" class="tpl-btn" id="btnTpl" title="① ② ③ 세 칸을 넣어요">3칸 틀 넣기</button>
+          </div>
           <textarea class="finput" id="fReview" placeholder="책에 대한 감상을 자유롭게 적어보세요..."></textarea>
         </div>
         <div class="form-acts">
@@ -1041,6 +1093,20 @@ html, body { overscroll-behavior-y: none; }
     </div>
   </div>
 
+  <!-- 확인 창 (2026-12-11) — 쓰던 글 버리기 · 전체 삭제 -->
+  <div class="modal-overlay hidden" id="confirmModal">
+    <div class="modal-box modal-box-sm">
+      <div class="modal-hdr">
+        <h2 class="modal-title" id="confirmTitle"></h2>
+      </div>
+      <p class="del-msg" id="confirmMsg"></p>
+      <div class="form-acts">
+        <button class="btn-sec" id="confirmCancel">취소</button>
+        <button class="btn-pr" id="confirmOk">확인</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast hidden" id="toast"></div>
 
@@ -1057,11 +1123,13 @@ html, body { overscroll-behavior-y: none; }
   let currentRating = 0;
   let currentTab = 'list';
   let deferredPrompt = null;
+  const APP_VER = '20261211';   // 설정 탭 「앱 정보」에 보인다. 고치면 sw.js 의 CACHE 도 같이 올린다
 
   // ═══════════════════════════════
   //  INIT
   // ═══════════════════════════════
   document.addEventListener('DOMContentLoaded', () => {
+    if (window.__booksMoved) return;   // 옛 주소 — 새 주소로 넘어가는 중 (맨 위 스크립트)
     loadBooks();          // 캐시 먼저 그려서 로그인 확인 중에도 빈 화면이 아니게
     applyTheme();
     renderBooks();
@@ -1077,9 +1145,11 @@ html, body { overscroll-behavior-y: none; }
       }
     } catch {}
     setupEvents();
+    setText('appVer', '판 ' + APP_VER + ' · PWA');
     registerSW();
     initAuth();
     showMoveBanner();
+    noticeDrafts();
   });
 
   // 주소 이전 (2026-10-15): github.io 공용 주소 → 전용 주소. 옛 주소에선 맨 위에 이동 띠(로그인 화면 위에도).
@@ -1090,6 +1160,7 @@ html, body { overscroll-behavior-y: none; }
     bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:100000;background:#f59e0b;color:#111;padding:10px 12px;text-align:center;font-size:14px;line-height:1.5;font-weight:600';
     let waiting = 0;
     try { const all = JSON.parse(localStorage.getItem(PENDING_KEY) || '{}'); waiting = Object.values(all).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0); } catch {}
+    try { waiting += Object.keys(loadDrafts()).length; } catch {}
     bar.innerHTML = 'Book Tracker가 새 주소로 옮겼습니다 ' + (waiting ? '<br><small>아직 못 올린 편집 ' + waiting + '건 — 인터넷이 연결된 채로 「동기화됨」이 될 때까지 기다린 뒤 이동하세요</small> ' : '') +
       '<a href="https://minsung-books.web.app/" style="margin-left:8px;padding:4px 12px;border-radius:6px;background:#111;color:#fff;text-decoration:none">새 주소로 이동</a>';
     document.body.appendChild(bar);
@@ -1196,7 +1267,7 @@ html, body { overscroll-behavior-y: none; }
     if (typeof firebase === 'undefined') return;
     firebase.auth().signOut()
       // 로그아웃하면 이 기기의 책 목록 캐시를 지운다 (S12, 2026-09-03). 원본은 RTDB에 있다.
-      .then(() => { try { localStorage.removeItem(CACHE_KEY); } catch {} })
+      .then(() => { try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(DRAFT_KEY); } catch {} })
       .catch(() => showToast('로그아웃에 실패했어요'));
   }
 
@@ -1317,17 +1388,21 @@ html, body { overscroll-behavior-y: none; }
     flushing = true;
     let ok = false, tx;
     try { tx = booksRef().transaction(cur => forRemote(applyOps(normalizeList(cur), batch))); }
-    catch { flushing = false; setSyncBadge(false, '동기화 대기'); return; }   // 함수 안에서 예외가 나도 다음 시도가 막히지 않게
+    catch { flushing = false; setSyncBadge(false, '동기화 대기'); retryFlushLater(); return; }   // 함수 안에서 예외가 나도 다음 시도가 막히지 않게
     tx.then(res => { ok = !!(res && res.committed); }, () => { ok = false; })
       .then(() => {
         if (session !== syncSession) return;          // 그 사이 로그아웃했다 — 결과는 버린다 (pending 은 계정별로 남아 있다)
         flushing = false;
-        if (!ok) { setSyncBadge(false, '동기화 대기'); return; }   // 권한 오류 등. 다음 편집·다음 응답 때 다시 시도한다
+        if (!ok) { setSyncBadge(false, '동기화 대기'); retryFlushLater(); return; }   // 권한 오류 등. 20초 뒤·다시 연결될 때·앱이 다시 보일 때·다음 편집 때 다시 시도한다
         pending = pending.filter(op => !batch.includes(op));       // 올라간 편집만 지운다 (그 사이 들어온 편집은 남는다)
         savePending();
         if (pending.length) flushPending(); else setSyncBadge(true);
       });
   }
+
+  // 올리기에 실패했을 때 — 그전엔 다음 편집이나 서버 쪽 변화가 있어야 다시 시도했다 (2026-12-11)
+  let retryTimer = null;
+  function retryFlushLater() { clearTimeout(retryTimer); retryTimer = setTimeout(flushPending, 20000); }
 
   function saveBooks() {
     localStorage.setItem(CACHE_KEY, JSON.stringify(books));
@@ -1421,6 +1496,7 @@ html, body { overscroll-behavior-y: none; }
 
   function removeBook(id) {
     books = books.filter(b => b.id !== id);
+    dropDraft(id);
     queueOp({ t: 'del', id, at: new Date().toISOString() });
     saveBooks();
   }
@@ -1471,9 +1547,11 @@ html, body { overscroll-behavior-y: none; }
     }
     empty.classList.add('hidden');
     meta.textContent = `${filtered.length}권`;
+    drafts = loadDrafts();
     grid.innerHTML = filtered.map(bookCard).join('');
   }
 
+  let drafts = {};   // 카드에 「쓰던 글」 표시용 — renderBooks 가 그릴 때마다 읽는다
   function bookCard(b) {
     const sMap = { '읽는중':'reading', '완독':'done', '중단':'stopped' };
     const sCls = sMap[b.status] || 'stopped';
@@ -1488,6 +1566,7 @@ html, body { overscroll-behavior-y: none; }
     <div class="card-badges">
       ${b.category ? `<span class="badge badge-cat">${esc(b.category)}</span>` : ''}
       <span class="badge badge-${sCls}">${esc(b.status||'')}</span>
+      ${drafts[b.id] ? '<span class="badge badge-draft">✎ 쓰던 글</span>' : ''}
     </div>
     <div class="card-acts" data-stop>
       ${b.wantToBuy ? (b.purchased
@@ -1500,7 +1579,7 @@ html, body { overscroll-behavior-y: none; }
   ${sub ? `<p class="card-sub">${sub}</p>` : ''}
   <div class="card-bot">
     <div class="stars-sm">${stars}</div>
-    <span class="card-date">시작 ${b.startDate ? fmtDate(b.startDate) : '-'}${b.finishDate ? ` · 완독 ${fmtDate(b.finishDate)}` : ''}</span>
+    <span class="card-date">시작 ${b.startDate ? esc(fmtDate(b.startDate)) : '-'}${b.finishDate ? ` · 완독 ${esc(fmtDate(b.finishDate))}` : ''}</span>
   </div>
   ${review ? `<p class="card-review">${review}</p>` : ''}
 </article>`;
@@ -1539,8 +1618,8 @@ html, body { overscroll-behavior-y: none; }
     const pct = Math.round(done / total * 100);
     el.innerHTML = `
 <div class="buy-row"><span class="lbl">🛒 구매희망</span><span class="val">${total}권</span></div>
-<div class="buy-row"><span class="lbl">✅ 구매완료</span><span class="val" style="color:#16a34a">${done}권</span></div>
-<div class="buy-row"><span class="lbl">📌 미구매</span><span class="val" style="color:#d97706">${remain}권</span></div>
+<div class="buy-row"><span class="lbl">✅ 구매완료</span><span class="val ok">${done}권</span></div>
+<div class="buy-row"><span class="lbl">📌 미구매</span><span class="val warn">${remain}권</span></div>
 <div class="buy-prog-track"><div class="buy-prog-fill" style="width:${pct}%"></div></div>
 <div class="buy-row"><span class="lbl">구매 진행률</span><span class="val">${pct}%</span></div>`;
   }
@@ -1575,7 +1654,7 @@ html, body { overscroll-behavior-y: none; }
   function renderCatChart() {
     const el = g('categoryChart');
     if (!el) return;
-    const cats = ['소설','경제경영','자기계발','기술IT','역사철학','과학','에세이','기타'];
+    const cats = ['소설','경제경영','자기계발','기술IT','역사철학','인문학','과학','에세이','기타'];
     const data = cats.map(c => ({ name: c, cnt: books.filter(b => b.category === c).length }))
                      .filter(c => c.cnt > 0).sort((a,b) => b.cnt - a.cnt);
     if (!data.length) { el.innerHTML = '<p class="no-data">카테고리 데이터 없음</p>'; return; }
@@ -1620,6 +1699,14 @@ html, body { overscroll-behavior-y: none; }
 
     updatePurchasedRow();
     g('modal').classList.remove('hidden');
+    formBase = formSig();
+    // 지난번에 저장하지 못한 글이 있으면 되살린다 (바뀐 것으로 치므로 닫을 때 다시 묻는다)
+    const dr = loadDrafts()[draftKey()];
+    if (dr && dr.f && typeof dr.f === 'object') {
+      writeForm(dr.f); updatePurchasedRow();
+      if (isDirty()) showToast('저장 안 된 글을 되살렸어요'); else dropDraft(draftKey());
+    }
+    histPush();
     document.body.style.overflow = 'hidden';
     requestAnimationFrame(() => {
       fitReview();
@@ -1664,8 +1751,10 @@ html, body { overscroll-behavior-y: none; }
     g('modal').classList.add('hidden');
     g('modal').style.top = ''; g('modal').style.height = '';
     document.body.style.overflow = '';
+    clearTimeout(draftTimer);
     editingId = null;
     editingBase = null;
+    syncHist();
   }
 
   function submitForm(e) {
@@ -1696,10 +1785,146 @@ html, body { overscroll-behavior-y: none; }
       showToast('추가되었어요 ✓');
     }
 
+    dropDraft(draftKey());
     closeModal();
     renderBooks();
     updateStorageInfo();
     if (currentTab === 'stats') renderStats();
+  }
+
+
+  // ═══════════════════════════════
+  //  쓰던 글 지키기 (2026-12-11)
+  //  수정창은 바깥을 누르거나 ✕·취소·Esc·뒤로 가기로 닫혔고, 그때 쓰던 감상평이 묻지도 않고 사라졌다.
+  //  ① 바뀐 것이 있으면 닫기 전에 묻는다 ② 쓰는 중인 내용을 이 기기에 초안으로 남긴다(앱이 꺼져도 그 책을 열면 되살아난다)
+  //  ③ 뒤로 가기는 앱을 나가지 않고 창만 닫는다. 초안은 서버에 올리지 않는다 — 저장하기를 눌러야 책에 들어간다.
+  // ═══════════════════════════════
+  const DRAFT_KEY = 'booktracker_v1_draft';   // { [책 id | 'new']: { at, f: 폼 값 } }
+  let formBase = '';                           // 수정창을 열었을 때의 폼 값 (바뀌었는지 비교)
+  let draftTimer = null;
+  const draftKey = () => editingId || 'new';
+  const modalOpen = id => !g(id).classList.contains('hidden');
+
+  function readForm() {
+    return {
+      title: g('fTitle').value, author: g('fAuthor').value, publisher: g('fPublisher').value,
+      category: g('fCategory').value, status: g('fStatus').value,
+      startDate: g('fStartDate').value, finishDate: g('fFinishDate').value, rating: currentRating,
+      wantToBuy: g('fWantToBuy').checked, purchased: g('fPurchased').checked, review: g('fReview').value
+    };
+  }
+  function writeForm(f) {
+    setVal('fTitle', f.title || ''); setVal('fAuthor', f.author || ''); setVal('fPublisher', f.publisher || '');
+    setVal('fCategory', f.category || ''); setVal('fStatus', f.status || '읽는중');
+    setVal('fStartDate', f.startDate || ''); setVal('fFinishDate', f.finishDate || '');
+    g('fWantToBuy').checked = !!f.wantToBuy; g('fPurchased').checked = !!f.purchased;
+    setVal('fReview', typeof f.review === 'string' ? f.review : '');
+    setRating(+f.rating || 0);
+  }
+  const formSig = () => JSON.stringify(readForm());
+  const isDirty = () => modalOpen('modal') && formSig() !== formBase;
+
+  function loadDrafts() {
+    try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; }
+    catch { return {}; }
+  }
+  function saveDrafts(d) {
+    try { if (Object.keys(d).length) localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); else localStorage.removeItem(DRAFT_KEY); } catch {}
+  }
+  function dropDraft(key) {
+    clearTimeout(draftTimer);
+    const d = loadDrafts();
+    if (key in d) { delete d[key]; saveDrafts(d); }
+  }
+  function saveDraftNow() {
+    clearTimeout(draftTimer);
+    if (!modalOpen('modal')) return;
+    const d = loadDrafts(), key = draftKey();
+    if (isDirty()) d[key] = { at: Date.now(), f: readForm() }; else delete d[key];
+    saveDrafts(d);
+  }
+  function touchDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(saveDraftNow, 400); }
+
+  // 앱을 열었을 때 저장 안 된 글이 남아 있으면 알려 준다
+  function noticeDrafts() {
+    const d = loadDrafts(), keys = Object.keys(d);
+    if (!keys.length) return;
+    const b = books.find(x => keys.includes(x.id));
+    const msg = b ? `저장 안 된 글이 있어요 — 「${b.title}」을 열면 이어 쓸 수 있어요`
+      : (keys.includes('new') ? '저장 안 된 새 책이 있어요 — 「+ 책 추가」를 누르면 이어 쓸 수 있어요' : '');
+    if (msg) setTimeout(() => showToast(msg, 4500), 1500);
+  }
+
+  // 닫기 요청 — 바뀐 것이 있으면 묻는다
+  async function requestClose() {
+    if (!modalOpen('modal') || confirmResolve) return;
+    if (isDirty()) {
+      const ok = await askConfirm({ title: '저장하지 않은 내용이 있어요', msg: '지금 닫으면 쓰던 내용이 사라집니다.', ok: '버리고 닫기', cancel: '계속 쓰기', danger: true });
+      if (!ok) return;
+    }
+    dropDraft(draftKey());
+    closeModal();
+    renderBooks();
+  }
+
+  // ── 확인 창 ──
+  let confirmResolve = null;
+  function askConfirm(o) {
+    return new Promise(res => {
+      setText('confirmTitle', o.title); setText('confirmMsg', o.msg);
+      g('confirmOk').textContent = o.ok || '확인'; g('confirmCancel').textContent = o.cancel || '취소';
+      g('confirmOk').className = o.danger ? 'btn-dan' : 'btn-pr';
+      confirmResolve = res;
+      g('confirmModal').classList.remove('hidden');
+      histPush();
+    });
+  }
+  function endConfirm(v) {
+    if (!confirmResolve) return;
+    const r = confirmResolve; confirmResolve = null;
+    g('confirmModal').classList.add('hidden');
+    syncHist();
+    r(v);
+  }
+
+  // ── 뒤로 가기 — 창이 떠 있는 동안 history 에 한 칸을 두어, 뒤로 가기가 앱을 나가지 않고 맨 위 창만 닫게 한다 ──
+  let histOn = false, histBacking = false, histWant = false;
+  const overlayOpen = () => modalOpen('modal') || modalOpen('deleteModal') || modalOpen('confirmModal');
+  function histPush() {
+    if (histOn) return;
+    if (histBacking) { histWant = true; return; }     // 방금 닫으며 되돌리는 중 — 그 되돌리기가 끝난 뒤에 넣는다
+    try { history.pushState({ bt: 1 }, ''); histOn = true; } catch {}
+  }
+  function syncHist() {                                // 창을 손으로 닫았을 때 그 칸을 되돌린다
+    if (overlayOpen()) return;
+    histWant = false;
+    if (!histOn) return;
+    histOn = false; histBacking = true;
+    try { history.back(); } catch { histBacking = false; }
+  }
+  window.addEventListener('popstate', () => {
+    if (histBacking) { histBacking = false; if (histWant) { histWant = false; if (overlayOpen()) histPush(); } return; }
+    if (!histOn) return;
+    histOn = false;
+    if (confirmResolve) endConfirm(false);             // 뒤로 = 취소(계속 쓰기)
+    else if (modalOpen('deleteModal')) closeDeleteModal();
+    else if (modalOpen('modal')) requestClose();
+    if (overlayOpen()) histPush();
+  });
+
+  // 감상평 3칸 틀 (독서법 — 이야기 책은 무슨 일·남은 장면·궁금한 것)
+  function insertTemplate() {
+    const ta = g('fReview');
+    if (ta.value.includes('①') && ta.value.includes('③')) { showToast('이미 3칸이 있어요'); return; }
+    const tpl = g('fCategory').value === '소설'
+      ? '① 무슨 일이 있었나: \n② 남은 장면 하나: \n③ 궁금한 것 하나: '
+      : '① 이 책이 하는 말(한 문장): \n② 내 생활에 가져올 것 하나: \n③ 동의 안 되는 것·모르는 것 하나: ';
+    const head = ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n\n' : '';
+    ta.value = head + tpl;
+    fitReview(); touchDraft();
+    const pos = head.length + tpl.indexOf('\n');
+    ta.focus({ preventScroll: true }); ta.setSelectionRange(pos, pos);
+    if (!isWideForm()) ta.scrollIntoView({ block: 'nearest' });
   }
 
   // ═══════════════════════════════
@@ -1741,12 +1966,14 @@ html, body { overscroll-behavior-y: none; }
     setText('delBookName', b ? b.title : '');
     g('deleteModal').classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    histPush();
   }
 
   function closeDeleteModal() {
     g('deleteModal').classList.add('hidden');
     document.body.style.overflow = '';
     deleteId = null;
+    syncHist();
   }
 
   function confirmDelete() {
@@ -1846,9 +2073,12 @@ html, body { overscroll-behavior-y: none; }
     reader.readAsText(file, 'utf-8');
   }
 
-  function clearAllData() {
+  async function clearAllData() {
     if (!books.length) { showToast('저장된 데이터가 없어요'); return; }
-    if (confirm(`책 ${books.length}권을 모두 삭제할까요?\n이 작업은 되돌릴 수 없습니다.`)) {
+    // 브라우저 기본 확인 한 번이던 것을 앱의 확인 창으로, 지우기 직전에 백업 파일을 먼저 저장한다 (2026-12-11)
+    if (await askConfirm({ title: '전체 데이터 삭제', msg: `책 ${books.length}권과 감상평을 모두 지웁니다. 다른 기기에서도 지워집니다.\n지우기 전에 백업 파일(JSON)을 먼저 저장합니다.`, ok: '백업하고 모두 삭제', cancel: '취소', danger: true })) {
+      try { exportJSON(); } catch {}
+      try { localStorage.removeItem(DRAFT_KEY); } catch {}
       const at = new Date().toISOString();
       books.forEach(b => queueOp({ t: 'del', id: b.id, at }));   // 이 기기가 보고 있는 책들을 지운다
       books = [];
@@ -1867,7 +2097,7 @@ html, body { overscroll-behavior-y: none; }
   //  TOAST
   // ═══════════════════════════════
   let _toastTimer;
-  function showToast(msg) {
+  function showToast(msg, ms) {
     const t = g('toast');
     clearTimeout(_toastTimer);
     t.textContent = msg;
@@ -1876,7 +2106,7 @@ html, body { overscroll-behavior-y: none; }
     _toastTimer = setTimeout(() => {
       t.classList.remove('show');
       setTimeout(() => t.classList.add('hidden'), 280);
-    }, 2500);
+    }, ms || 2500);
   }
 
   // ═══════════════════════════════
@@ -1925,9 +2155,20 @@ html, body { overscroll-behavior-y: none; }
 
     // Modal
     g('bookForm').addEventListener('submit', submitForm);
-    g('modal').addEventListener('click', e => { if (e.target === g('modal')) closeModal(); });
-    g('closeModal').addEventListener('click', closeModal);
-    g('cancelModal').addEventListener('click', closeModal);
+    g('modal').addEventListener('click', e => { if (e.target === g('modal')) requestClose(); });
+    g('closeModal').addEventListener('click', requestClose);
+    g('cancelModal').addEventListener('click', requestClose);
+    g('bookForm').addEventListener('input', touchDraft);
+    g('bookForm').addEventListener('change', touchDraft);
+    g('btnTpl').addEventListener('click', insertTemplate);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraftNow(); else flushPending(); });
+    window.addEventListener('pagehide', saveDraftNow);
+    window.addEventListener('online', flushPending);
+
+    // 확인 창
+    g('confirmOk').addEventListener('click', () => endConfirm(true));
+    g('confirmCancel').addEventListener('click', () => endConfirm(false));
+    g('confirmModal').addEventListener('click', e => { if (e.target === g('confirmModal')) endConfirm(false); });
     g('fWantToBuy').addEventListener('change', updatePurchasedRow);
 
     // Delete modal
@@ -1938,7 +2179,7 @@ html, body { overscroll-behavior-y: none; }
 
     // Stars
     document.querySelectorAll('#starRating .star').forEach(star => {
-      star.addEventListener('click', () => setRating(+star.dataset.v));
+      star.addEventListener('click', () => { setRating(+star.dataset.v); touchDraft(); });
       star.addEventListener('mouseover', () => {
         document.querySelectorAll('#starRating .star').forEach((s, i) =>
           s.classList.toggle('hov', i < +star.dataset.v)
@@ -1967,7 +2208,10 @@ html, body { overscroll-behavior-y: none; }
 
     // ESC
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { closeModal(); closeDeleteModal(); }
+      if (e.key !== 'Escape') return;
+      if (confirmResolve) endConfirm(false);
+      else if (modalOpen('deleteModal')) closeDeleteModal();
+      else requestClose();
     });
   }
 
@@ -1975,6 +2219,7 @@ html, body { overscroll-behavior-y: none; }
   //  PWA
   // ═══════════════════════════════
   function registerSW() {
+    if (/(^|\.)github\.io$/.test(location.hostname)) return;   // 옛 주소에는 서비스워커를 다시 깔지 않는다 (못 올린 편집이 남아 머무는 경우)
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js')
         .then(r => console.log('SW registered:', r.scope))
